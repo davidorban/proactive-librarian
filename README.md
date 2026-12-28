@@ -87,10 +87,16 @@ librarian audit draft.md          # add --json for a machine-readable report
 Checks every `file.pdf:p.N` citation in a Markdown draft against the cache, with no model and no backend call:
 
 - the cited page exists (`file_missing`, `file_ambiguous`, `page_missing`);
-- each quotation in the citing sentence appears on that page, ignoring case, whitespace and hyphenation (`quote_not_found`, with the pages of the same PDF that do contain it);
-- each number in the citing sentence appears on that page (`number_not_found`).
+- each quotation in the citing sentence appears on that page, ignoring case, whitespace and hyphenation (`quote_not_found`, with the pages of the same PDF that do contain it). A quotation may run over several sentences, as long as it stays inside one paragraph;
+- each number in the citing sentence appears on that page (`number_not_found`). A percentage in the draft (`3%`, `3 percent`) must be a percentage on the page: a bare `3` does not satisfy it.
 
 Exit code is `1` if any citation fails, `0` otherwise. The audit only reports and never edits the draft. A pass means nothing checkable contradicts the citation; a paraphrased claim is not verified.
+
+Known limits:
+
+- A citation covers its own sentence. It also covers the sentence before it in two cases: the citation stands alone after the full stop (`... six weeks. (Report.pdf:p.3)`), or its sentence opens with `See` or `Source:` (`See Report.pdf:p.2 for details.`) and the sentence before carries no citation of its own. Any other claim placed in a different sentence from its citation is not checked.
+- A quotation that continues across a blank line is not checked as one quotation. Neither is a multi-sentence quotation in straight quotes when its paragraph holds an odd number of `"` marks (an inch mark, a missing closing quote).
+- Units other than the percent sign are not compared: `3 km` passes against a page that has `3` in any role. A percentage printed in a table as a bare cell under a `%` column header fails.
 
 ## What it produces
 

@@ -109,6 +109,53 @@ class TestQuotes:
         assert result.quotes == []
         assert result.ok is True
 
+    def test_fabricated_quote_spanning_two_sentences_fails(self, audit_config):
+        draft = (
+            '"Responses were invented by the authors. Nobody was ever asked anything." '
+            f"({REPORT}:p.3)"
+        )
+        [result] = audit_text(draft, audit_config)
+        assert [(q.text, q.found) for q in result.quotes] == [
+            ("Responses were invented by the authors. Nobody was ever asked anything.", False),
+        ]
+        assert result.problems == ["quote_not_found"]
+
+    def test_genuine_quote_spanning_two_sentences_passes(self, audit_config):
+        draft = (
+            'The report says "Redemption at par is the load-bearing assumption behind\n'
+            'every stable design. Median settlement time fell to 4.5 seconds." '
+            f"({REPORT}:p.4)."
+        )
+        [result] = audit_text(draft, audit_config)
+        assert len(result.quotes) == 1
+        assert result.quotes[0].found is True
+        assert result.ok is True
+
+    def test_multi_sentence_quote_with_citation_inside_the_sentence_is_checked(self, audit_config):
+        draft = (
+            f'According to {REPORT}:p.3, "Responses were invented. Nobody was asked! '
+            'Really nobody?" and that was that.'
+        )
+        [result] = audit_text(draft, audit_config)
+        assert [q.found for q in result.quotes] == [False]
+        assert result.ok is False
+
+    def test_each_of_several_quotes_is_checked(self, audit_config):
+        draft = (
+            'It says "Responses were collected over six weeks" and later "Nobody was asked. '
+            f'Nothing was collected." ({REPORT}:p.3)'
+        )
+        [result] = audit_text(draft, audit_config)
+        assert [q.found for q in result.quotes] == [True, False]
+
+    def test_stray_inch_mark_does_not_swallow_a_later_quote(self, audit_config):
+        draft = (
+            'The rig used a 5" pipe. Then it says "Nobody was ever asked" '
+            f"({REPORT}:p.3)."
+        )
+        [result] = audit_text(draft, audit_config)
+        assert [(q.text, q.found) for q in result.quotes] == [("Nobody was ever asked", False)]
+
 
 class TestNumbers:
     def test_number_mismatch_flagged(self, audit_config):
@@ -144,6 +191,44 @@ class TestNumbers:
         )
         results = audit_text(draft, audit_config)
         assert [r.ok for r in results] == [True, True]
+
+    def test_percentage_is_not_matched_by_a_bare_number(self, audit_config):
+        [result] = audit_text("Pilots grew 12% (Three-Page-Memo.pdf:p.2).", audit_config)
+        assert [(n.text, n.found) for n in result.numbers] == [("12%", False)]
+        assert result.problems == ["number_not_found"]
+
+    def test_bare_number_still_matches_a_percentage_on_the_page(self, audit_config):
+        [result] = audit_text(f"The figure was 17 ({REPORT}:p.2).", audit_config)
+        assert [(n.text, n.found) for n in result.numbers] == [("17", True)]
+
+    def test_percent_word_and_sign_are_the_same_unit(self, audit_config):
+        [result] = audit_text(f"Adoption reached 17 percent ({REPORT}:p.2).", audit_config)
+        assert [(n.text, n.found) for n in result.numbers] == [("17 percent", True)]
+
+        page = audit_config.derived_root / "Notes" / "Three-Page-Memo" / "p0003.md"
+        page.write_text("Growth was 8 per cent, then 3 to 5%.\n", encoding="utf-8")
+        [result] = audit_text("Growth was 8%, then 3% (Three-Page-Memo.pdf:p.3).", audit_config)
+        assert [(n.text, n.found) for n in result.numbers] == [("8%", True), ("3%", True)]
+
+    def test_figure_cited_by_a_following_see_sentence_is_checked(self, audit_config):
+        [wrong] = audit_text(
+            "The memo counts 13 pilots. See Three-Page-Memo.pdf:p.2 for details.", audit_config
+        )
+        assert [(n.text, n.found) for n in wrong.numbers] == [("13", False)]
+        assert wrong.ok is False
+
+        [right] = audit_text(
+            "The memo counts 12 pilots. See Three-Page-Memo.pdf:p.2 for details.", audit_config
+        )
+        assert [(n.text, n.found) for n in right.numbers] == [("12", True)]
+
+    def test_see_sentence_does_not_reach_back_over_a_cited_sentence(self, audit_config):
+        results = audit_text(
+            f"Adoption reached 17% ({REPORT}:p.2). See Three-Page-Memo.pdf:p.1 for context.",
+            audit_config,
+        )
+        assert [r.ok for r in results] == [True, True]
+        assert results[1].numbers == []
 
 
 class TestExitCode:

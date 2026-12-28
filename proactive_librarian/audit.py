@@ -5,7 +5,8 @@ derived cache, with no model and no backend:
 
 1. the cited page exists;
 2. every quotation in the citing sentence appears on that page;
-3. every number in the citing sentence appears on that page.
+3. every number in the citing sentence appears on that page, as a percentage
+   if the draft gives it as one.
 
 The audit only reports. It never edits the draft, and it reads nothing but
 the draft and the page files under `<pdf_root>/<derived_dir>/`.
@@ -36,10 +37,17 @@ CITATION_RE = re.compile(
 PAGE_FILE_RE = re.compile(r"^p(\d+)\.md$", re.IGNORECASE)
 QUOTE_RE = re.compile(r"\"([^\"]+)\"|“([^”]+)”|«([^»]+)»")
 # Digits glued to a word ("Q3", "COVID-19") are names, not figures.
-NUMBER_RE = re.compile(r"(?<![\w.,])(?<![A-Za-z]-)(\d(?:[\d.,]*\d)?)(\s?%)?")
+_PERCENT = r"\s?(?i:%|percent\b|per\s+cent\b)"
+NUMBER_RE = re.compile(r"(?<![\w.,])(?<![A-Za-z]-)(\d(?:[\d.,]*\d)?)(" + _PERCENT + r")?")
+# "3 to 5%" on a page: the first figure of the range is a percentage too.
+PERCENT_RANGE_RE = re.compile(
+    r"(?<![\w.,])(\d(?:[\d.,]*\d)?)\s*(?:[-‐‑‒–—]|to|and)\s*\d(?:[\d.,]*\d)?" + _PERCENT
+)
 THOUSANDS_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 LINE_PREFIX_RE = re.compile(r"^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+")
 SENTENCE_END_RE = re.compile(r"[.!?][\"”»)\]]*\s+(?=[\"“«(\[*]*[A-ZÀ-Ý0-9])")
+# "See Report.pdf:p.2 for details." points back at the sentence before it.
+POINTER_RE = re.compile(r"^[\s(\[*_]*(?:see\b|sources?\s*:)", re.IGNORECASE)
 HYPHENS_AND_SPACE_RE = re.compile(r"[\s\u00ad\-‐‑‒–—]+")
 
 MIN_QUOTE_WORDS = 3  # shorter quoted strings are emphasis, not quotations
@@ -135,9 +143,24 @@ def _claims_in_paragraph(lines: list[tuple[int, str]]) -> list[_Claim]:
     def line_at(position: int) -> int:
         return max(number for start, number in line_starts if start <= position)
 
-    bounds = [0, *(m.end() for m in SENTENCE_END_RE.finditer(text)), len(text)]
+    # Quotations are located in the unsplit paragraph, and a sentence break that falls
+    # inside one is dropped, so a quotation of several sentences stays whole. Straight
+    # quotes only pair up reliably when the paragraph has an even number of them.
+    straight_paired = text.count('"') % 2 == 0
+    quote_spans = [
+        m.span() for m in QUOTE_RE.finditer(text) if straight_paired or m.group(1) is None
+    ]
+    bounds = [
+        0,
+        *(
+            m.end() for m in SENTENCE_END_RE.finditer(text)
+            if not any(start < m.end() < end for start, end in quote_spans)
+        ),
+        len(text),
+    ]
     claims: list[_Claim] = []
     previous_prose: Optional[str] = None
+    previous_cited = False
     for start, end in zip(bounds, bounds[1:]):
         sentence = text[start:end]
         citations = [
@@ -149,7 +172,11 @@ def _claims_in_paragraph(lines: list[tuple[int, str]]) -> list[_Claim]:
             # A bare "(Report.pdf:p.4)" after the full stop cites the sentence before it.
             prose = previous_prose or ""
         else:
-            previous_prose = prose
+            own_prose = prose
+            if POINTER_RE.match(prose) and previous_prose and not previous_cited:
+                prose = previous_prose + " " + prose
+            previous_prose = own_prose
+        previous_cited = bool(citations)
         if not citations:
             continue
         quotes = [
@@ -175,15 +202,31 @@ def _squash(text: str) -> str:
     return HYPHENS_AND_SPACE_RE.sub("", text).casefold()
 
 
-def _canonical_number(token: str) -> str:
-    digits = token.replace("%", "").strip()
+def _canonical_digits(digits: str) -> str:
     if THOUSANDS_RE.match(digits):
         digits = digits.replace(",", "")
     return digits
 
 
+def _canonical_number(token: str) -> str:
+    """Comparison form of a claimed number; a percentage keeps a trailing `%`."""
+    match = NUMBER_RE.match(token.strip())
+    if not match:
+        return token.strip()
+    return _canonical_digits(match.group(1)) + ("%" if match.group(2) else "")
+
+
 def _numbers_on(page_text: str) -> set[str]:
-    return {_canonical_number(m.group(1)) for m in NUMBER_RE.finditer(page_text)}
+    """Every number on the page, plus `N%` for each one the page gives as a percentage."""
+    found: set[str] = set()
+    for match in NUMBER_RE.finditer(page_text):
+        digits = _canonical_digits(match.group(1))
+        found.add(digits)
+        if match.group(2):
+            found.add(digits + "%")
+    for match in PERCENT_RANGE_RE.finditer(page_text):
+        found.add(_canonical_digits(match.group(1)) + "%")
+    return found
 
 
 # ---------------------------------------------------------------------------
