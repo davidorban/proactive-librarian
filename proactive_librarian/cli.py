@@ -1,4 +1,4 @@
-"""Command-line entry: `librarian ingest` and `librarian query`."""
+"""Command-line entry: `librarian ingest`, `librarian query` and `librarian audit`."""
 from __future__ import annotations
 
 import argparse
@@ -55,6 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
     qry.add_argument("--json", action="store_true",
                      help="Raw JSON output instead of formatted citations")
 
+    # --- audit ---
+    aud = sub.add_parser("audit", help="Check the citations in a Markdown draft against the cache")
+    _add_common_args(aud)
+    aud.add_argument("draft", type=Path, help="Markdown draft containing file.pdf:p.N citations")
+    aud.add_argument("--json", action="store_true",
+                     help="JSON report instead of formatted text")
+
     return parser
 
 
@@ -98,6 +105,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return run_query(
             args.query, config, limit=args.limit, as_json=args.json,
         )
+
+    if args.command == "audit":
+        from proactive_librarian.audit import run_audit
+        return run_audit(args.draft, config, as_json=args.json)
 
     parser.print_help()
     return 1

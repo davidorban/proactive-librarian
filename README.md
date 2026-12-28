@@ -78,6 +78,20 @@ Example output:
 
 Paste the `file.pdf:p.N` straight into your draft.
 
+## Audit a draft
+
+```bash
+librarian audit draft.md          # add --json for a machine-readable report
+```
+
+Checks every `file.pdf:p.N` citation in a Markdown draft against the cache, with no model and no backend call:
+
+- the cited page exists (`file_missing`, `file_ambiguous`, `page_missing`);
+- each quotation in the citing sentence appears on that page, ignoring case, whitespace and hyphenation (`quote_not_found`, with the pages of the same PDF that do contain it);
+- each number in the citing sentence appears on that page (`number_not_found`).
+
+Exit code is `1` if any citation fails, `0` otherwise. The audit only reports and never edits the draft. A pass means nothing checkable contradicts the citation; a paraphrased claim is not verified.
+
 ## What it produces
 
 ```
