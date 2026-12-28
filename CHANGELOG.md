@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `librarian audit` — check every `file.pdf:p.N` citation in a Markdown draft against the cache: the page exists, each quotation and each number in the citing sentence appears on it. Deterministic, no model and no backend call; exits `1` if any citation fails.
+
 ## 0.1.0 — 2026-05-17
 
 Initial standalone release, extracted from a personal-vault skill. Everything that was hardcoded in the original is now configurable via `proactive-librarian.yaml` or CLI flags.
